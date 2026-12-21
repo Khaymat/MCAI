@@ -1,0 +1,7 @@
+# Copy this file to rust-core/.cargo/config.toml and replace <NDK_DIR> with your local Android NDK path.
+
+[target.aarch64-linux-android]
+linker = "<NDK_DIR>/toolchains/llvm/prebuilt/windows-x86_64/bin/aarch64-linux-android26-clang.cmd"
+
+[target.armv7-linux-androideabi]
+linker = "<NDK_DIR>/toolchains/llvm/prebuilt/windows-x86_64/bin/armv7a-linux-androideabi26-clang.cmd"

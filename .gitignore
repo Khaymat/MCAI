@@ -1,6 +1,11 @@
-# Local video recordings and extracted feature caches
+# Local research scripts, datasets, and video recordings
+prototype/
+data/
 rekaman/
-data/yt/*.npz
+
+# Debug-only helpers and machine-specific toolchains
+android/app/src/debug/
+rust-core/.cargo/config.toml
 
 # Secrets and local signing keys
 android/app/release.keystore

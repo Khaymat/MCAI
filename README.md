@@ -4,10 +4,16 @@ MCAI is an Android overlay and match tracker for **Magic Chess Go Go (MCGG)** th
 
 Instead of reading game memory or modifying APKs, MCAI captures one frame per second from the screen, tracks round-by-round pairings from the right-hand player list, and renders the top three candidates inside a compact, draggable floating HUD.
 
+- **Latest release:** [`MCAI 0.1.0`](https://github.com/Khaymat/MCAI/releases/tag/v0.1.0)
 - **Platform:** Android 8.0+ (API 26+, tested on RMX3363 2400x1080, Android 14+ `MediaProjection` compliant)
 - **Core engine:** Zero-dependency Rust (`cdylib`, `arm64-v8a` and `armeabi-v7a`) with Kotlin fallback
-- **Release APK size:** 808 KB (R8 minified, resource-shrunk, V2 signed)
-- **Training & evaluation pipeline:** Python (OpenCV, NumPy, SciPy, yt-dlp, FFmpeg)
+- **Release APK size:** ~808 KB (R8 minified, resource-shrunk, V2 signed)
+
+## Download
+
+Download the signed release APK from the [Releases page](https://github.com/Khaymat/MCAI/releases/tag/v0.1.0):
+
+- **`MCAI-0.1.0.apk`** (includes both `arm64-v8a` and `armeabi-v7a` native Rust libraries)
 
 ## Table of Contents
 
@@ -18,7 +24,6 @@ Instead of reading game memory or modifying APKs, MCAI captures one frame per se
 - [Project Structure](#project-structure)
 - [How to Use the Android App](#how-to-use-the-android-app)
 - [Build From Source](#build-from-source)
-- [Python Research and Training Pipeline](#python-research-and-training-pipeline)
 - [Limitations and Disclaimer](#limitations-and-disclaimer)
 
 ## Features
@@ -41,7 +46,7 @@ where $\phi(e)$ is a 9-bucket one-hot vector encoding how many rounds ago pair $
 
 ### Leave-One-Match-Out Evaluation (9 Matches, 149 Valid Rounds)
 
-Dataset: 2 manually verified local recordings (`match1_pairings.json`, `match2_pairings.json`) plus 7 recent YouTube matches uploaded 2026-12-14 to 2026-12-20 (`data/yt/*_events.json`). Full report: [`data/yt/report.md`](data/yt/report.md).
+Evaluated on 2 manually verified local recordings plus 7 YouTube matches uploaded 2026-12-14 to 2026-12-20.
 
 **All rounds (`n = 149`, 963 all-player samples):**
 
@@ -61,7 +66,7 @@ Dataset: 2 manually verified local recordings (`match1_pairings.json`, `match2_p
 | B2 (uniform anti-rematch) | 5.261 | 28.6% | 51.6% | 0.247 | 23.9% |
 | **M (trained model)** | **2.128** | **53.8%** | **79.1%** | **0.422** | **54.9%** |
 
-**Learned weights (`prototype/schedule_params.json`, `lambda = 0.1`):**
+**Learned weights (`lambda = 0.1`):**
 
 | Rounds since last met | Weight | Effect |
 |---|---:|---|
@@ -77,18 +82,18 @@ Dataset: 2 manually verified local recordings (`match1_pairings.json`, `match2_p
 
 During the first 6 to 7 rounds of a match, no prior history exists so early probabilities remain close to uniform (~14% to 20%). Predictions sharpen once cycle 1 completes.
 
-### Held-Out YouTube Test (`jBY2IC1aDiw`)
+### Held-Out Match Replay (`jBY2IC1aDiw`)
 
-Evaluated on an unseen match (Bass Klemens, 2026-12-16, 1253 s):
+Evaluated on an unseen 1253-second match (uploaded 2026-12-16):
 
 - **Python out-of-sample (13 valid rounds):** Overall Top-1 38.5% (B0: 7.7%), Top-2 61.5% (B0: 15.4%). After cycle 1 (`n = 6`): Top-1 66.7% (B0: 16.7%), Top-2 83.3%.
 - **Android Kotlin `ReplayTest` (16 detected PvP rounds, 1253 frames):** Average engine latency **15 ms/frame** (max 108 ms). Overall Top-1 **8/16 (50.0%)**, Top-2 **12/16 (75.0%)**. After cycle 1 (`n = 9`): Top-1 **7/9 (77.8%)**, Top-2 **8/9 (88.9%)**.
 
-Both the Rust implementation and the Kotlin fallback pass strict parity tests against [`schedule_parity.json`](android/app/src/test/resources/schedule_parity.json) (`maxDiff = 4.97e-11`).
+Both the Rust core and the Kotlin fallback pass strict parity checks against [`schedule_parity.json`](android/app/src/test/resources/schedule_parity.json) (`maxDiff = 4.97e-11`).
 
 ## Does Magic Chess Go Go Use Bitwise XOR Pairing?
 
-A common theory is that 8-player matchmaking uses `opponent(i, r) = i ^ r` after a single random shuffle. We tested that hypothesis directly against the two manually verified matches:
+A common theory is that 8-player matchmaking uses `opponent(i, r) = i ^ r` after a single random shuffle. Testing that hypothesis directly against two manually verified matches shows it does not hold:
 
 - **`match1` cycle 1:** Not XOR-consistent. 8 of 21 round-pairs fail the two-4-cycles requirement, and cycle 2 shares 0 identical matchings with cycle 1.
 - **`match2` cycle 1:** Not XOR-consistent. 14 of 21 round-pairs fail the two-4-cycles requirement, cycle 2 is also not XOR-consistent, and cycle 2 shares 0 identical matchings with cycle 1.
@@ -122,55 +127,47 @@ OverlayView (draggable, collapsible HUD) + Logger (SQLite + JSON export)
 ```text
 MCAI/
 ├── android/                  # Android app (Kotlin shell, Gradle, R8 release)
-│   └── app/src/main/
-│       ├── java/com/mcai/nextopp/
-│       │   ├── MainActivity.kt      # Permission & recording UI
-│       │   ├── CaptureService.kt    # MediaProjection + VirtualDisplay service
-│       │   ├── OverlayView.kt       # Draggable, tap-to-collapse HUD
-│       │   ├── ScreenRecorder.kt    # 1 fps H.264 MP4 recorder
-│       │   ├── Logger.kt            # SQLite history + JSON exporter
-│       │   └── core/                # NativeCore JNI wrapper + Kotlin fallback
-│       └── jniLibs/                 # Compiled libnextopp_core.so (ARM64 + ARMv7)
-├── rust-core/                # Zero-dependency Rust core (cdylib + unit tests)
-│   └── src/
-│       ├── color.rs
-│       ├── vision.rs
-│       ├── toppanel.rs
-│       ├── hungarian.rs
-│       ├── schedule.rs
-│       ├── engine.rs
-│       ├── jni.rs
-│       └── lib.rs
-├── prototype/                # Python vision prototype, YouTube fetcher, trainer
-│   ├── calibrate.py
-│   ├── extract.py
-│   ├── yt_fetch.py
-│   ├── yt_events.py
-│   ├── yt_check.py
-│   ├── schedule_model.py
-│   ├── schedule_params.json
-│   └── README.md
-└── data/
-    ├── match1_pairings.json  # Manually verified pairing ground truth
-    ├── match2_pairings.json
-    └── yt/                   # Candidate list, calibration JSONs, events, report.md
+│   └── app/src/
+│       ├── main/
+│       │   ├── java/com/mcai/nextopp/
+│       │   │   ├── MainActivity.kt      # Permission & recording UI
+│       │   │   ├── CaptureService.kt    # MediaProjection + VirtualDisplay service
+│       │   │   ├── OverlayView.kt       # Draggable, tap-to-collapse HUD
+│       │   │   ├── ScreenRecorder.kt    # 1 fps H.264 MP4 recorder
+│       │   │   ├── Logger.kt            # SQLite history + JSON exporter
+│       │   │   └── core/                # NativeCore JNI wrapper + Kotlin fallback
+│       │   ├── jniLibs/                 # Compiled libnextopp_core.so (ARM64 + ARMv7)
+│       │   └── res/drawable/            # ic_launcher_mcai.xml
+│       └── test/                        # JUnit parity and vision tests
+└── rust-core/                # Zero-dependency Rust core (cdylib + unit tests)
+    ├── .cargo/config.toml.example
+    ├── Cargo.toml
+    └── src/
+        ├── color.rs
+        ├── vision.rs
+        ├── toppanel.rs
+        ├── hungarian.rs
+        ├── schedule.rs
+        ├── engine.rs
+        ├── jni.rs
+        └── lib.rs
 ```
 
 ## How to Use the Android App
 
-1. Install the signed APK on an Android 8.0+ phone (ARM64 or ARMv7).
+1. Install **`MCAI-0.1.0.apk`** on an Android 8.0+ phone (ARM64 or ARMv7).
 2. Open **MCAI**, grant **Display over other apps** permission (and notifications on Android 13+).
-3. Keep **"Rekam layar & data match (.mp4 + .json)"** switched on if you want autonomous match recordings for future model training.
+3. Keep **"Rekam layar & data match (.mp4 + .json)"** switched on if you want autonomous match recordings.
 4. Tap **Mulai MCAI** and approve the Android screen capture prompt.
 5. Launch **Magic Chess Go Go** in landscape mode.
 6. During **stage I-1** (when the board loads and all 8 players appear in the right-hand list with 100 HP green bars, not during commander ban/pick), keep the player list visible for about **5 seconds** so MCAI registers all 8 names automatically.
-7. Drag the HUD anywhere you like, or tap it once to collapse into a single top strip.
+7. Drag the HUD anywhere on screen, or tap it once to collapse into a single top strip.
 
 ## Build From Source
 
 ### 1. Build the Rust core (optional, prebuilt `.so` files are included)
 
-Install Rust Android targets and update the NDK linker paths in `rust-core/.cargo/config.toml` to match your local Android NDK:
+Copy `rust-core/.cargo/config.toml.example` to `rust-core/.cargo/config.toml` and point the linker paths to your local Android NDK:
 
 ```bash
 rustup target add aarch64-linux-android armv7-linux-androideabi
@@ -184,7 +181,7 @@ Copy both `libnextopp_core.so` outputs into `android/app/src/main/jniLibs/arm64-
 
 ### 2. Run Kotlin tests and build the release APK
 
-Generate your own signing keystore (do not commit it):
+Generate your own signing keystore (never commit it):
 
 ```bash
 keytool -genkeypair -v -keystore android/app/release.keystore -alias nextopp \
@@ -199,26 +196,9 @@ gradle -p android :app:testDebugUnitTest :app:assembleRelease
 
 The signed, R8-shrunk APK is written to `android/app/build/outputs/apk/release/app-release.apk`.
 
-## Python Research and Training Pipeline
-
-Requirements: Python 3.11+, `numpy`, `opencv-python`, `scipy`, `yt-dlp`, and `ffmpeg` (update `FF` / `FF_DIR` paths in `prototype/` if installed elsewhere).
-
-```bash
-cd prototype
-python yt_fetch.py search                                      # Find recent 7-day gameplay videos
-python yt_fetch.py download <video_id>                         # Download video-only stream
-python calibrate.py <video> <calib.json> [--debug out.png]     # Auto-detect crop, scale, and dx/dy
-python extract.py <video> <out.npz> <calib.json>               # Stream 1 fps vision features
-python yt_events.py <npz> <events.json> --source <url> --gap-thr 220
-python yt_check.py <npz> <video> <calib.json> <ev_idx> <out.png>
-python schedule_model.py                                       # LOO eval + refit weights
-```
-
-`schedule_model.py` updates `prototype/schedule_params.json`, `data/yt/report.md`, and `android/app/src/test/resources/schedule_parity.json`.
-
 ## Limitations and Disclaimer
 
-- **Sample size:** Current weights are trained on 9 matches (149 valid rounds). More recorded matches across patches and seasons will tighten accuracy further.
+- **Sample size:** Current weights are trained on 9 matches (149 valid rounds). More recorded matches across patches and seasons can refine accuracy further.
 - **Screen layout:** Coordinate anchors target a 2400x1080 landscape canvas (right-aligned player list). Devices with unusual aspect ratios, cutouts, or major game UI updates may require recalibration.
-- **Vision noise:** Low-resolution or heavily compressed streams (and purple VFX behind row 7) can occasionally trigger `?` rows or false `Mirror` flags; invalid non-perfect-matching rounds are skipped during training and observation.
+- **Vision noise:** Low-resolution streams or purple VFX behind row 7 can occasionally trigger `?` rows or false `Mirror` flags; invalid non-perfect-matching rounds are skipped during observation.
 - **Independent tool notice:** MCAI is an unofficial personal research project and is not affiliated with or endorsed by Moonton. It uses standard Android screen capture only and does not inspect or alter game memory, files, or network traffic. Check your game's Terms of Service before using any third-party overlay on live accounts.
