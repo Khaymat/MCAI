@@ -1,0 +1,671 @@
+{
+  "me": "Khay",
+  "buckets": [
+    "1",
+    "2",
+    "3",
+    "4",
+    "5",
+    "6",
+    "7",
+    "8+",
+    "never"
+  ],
+  "w": [
+    -0.8354597594993826,
+    -1.2726750490413798,
+    -1.0095359053313868,
+    -1.5498603450382753,
+    0.22659338366150478,
+    0.6837993143780704,
+    1.1715034981719101,
+    1.5662602200227858,
+    1.0193746426761743
+  ],
+  "steps": [
+    {
+      "label": "I-2",
+      "alive": [
+        "Bayi",
+        "Dessy",
+        "Ghost",
+        "Khay",
+        "REXVIL",
+        "Reed",
+        "Tutti",
+        "zonk"
+      ],
+      "pairs": [
+        [
+          "Khay",
+          "Tutti"
+        ],
+        [
+          "Reed",
+          "zonk"
+        ],
+        [
+          "Ghost",
+          "Dessy"
+        ],
+        [
+          "Bayi",
+          "REXVIL"
+        ]
+      ],
+      "expected": {
+        "Ghost": 0.1428571429,
+        "Reed": 0.1428571429,
+        "Tutti": 0.1428571429,
+        "zonk": 0.1428571429,
+        "REXVIL": 0.1428571429,
+        "Dessy": 0.1428571429,
+        "Bayi": 0.1428571429
+      }
+    },
+    {
+      "label": "I-3",
+      "alive": [
+        "Bayi",
+        "Dessy",
+        "Ghost",
+        "Khay",
+        "REXVIL",
+        "Reed",
+        "Tutti",
+        "zonk"
+      ],
+      "pairs": [
+        [
+          "Khay",
+          "Ghost"
+        ],
+        [
+          "Tutti",
+          "Dessy"
+        ],
+        [
+          "REXVIL",
+          "zonk"
+        ],
+        [
+          "Bayi",
+          "Reed"
+        ]
+      ],
+      "expected": {
+        "Reed": 0.1630951847,
+        "zonk": 0.1630951847,
+        "Ghost": 0.1630951847,
+        "Dessy": 0.1630951847,
+        "Bayi": 0.1630951847,
+        "REXVIL": 0.1630951847,
+        "Tutti": 0.021428892
+      }
+    },
+    {
+      "label": "I-4",
+      "alive": [
+        "Bayi",
+        "Dessy",
+        "Ghost",
+        "Khay",
+        "REXVIL",
+        "Reed",
+        "Tutti",
+        "zonk"
+      ],
+      "pairs": [
+        [
+          "Khay",
+          "REXVIL"
+        ],
+        [
+          "Dessy",
+          "Reed"
+        ],
+        [
+          "zonk",
+          "Ghost"
+        ],
+        [
+          "Tutti",
+          "Bayi"
+        ]
+      ],
+      "expected": {
+        "Reed": 0.2009818917,
+        "REXVIL": 0.2009818917,
+        "zonk": 0.2009818917,
+        "Bayi": 0.2009818917,
+        "Dessy": 0.1607783303,
+        "Ghost": 0.0215378725,
+        "Tutti": 0.0137562306
+      }
+    },
+    {
+      "label": "II-1",
+      "alive": [
+        "Bayi",
+        "Dessy",
+        "Ghost",
+        "Khay",
+        "REXVIL",
+        "Reed",
+        "Tutti",
+        "zonk"
+      ],
+      "pairs": [
+        [
+          "Khay",
+          "Reed"
+        ],
+        [
+          "Dessy",
+          "REXVIL"
+        ],
+        [
+          "Ghost",
+          "Bayi"
+        ],
+        [
+          "Tutti",
+          "zonk"
+        ]
+      ],
+      "expected": {
+        "Reed": 0.2423784655,
+        "Bayi": 0.2349542013,
+        "zonk": 0.2323811373,
+        "Dessy": 0.2301275437,
+        "REXVIL": 0.0245230466,
+        "Tutti": 0.020300204,
+        "Ghost": 0.0153354018
+      }
+    },
+    {
+      "label": "II-2",
+      "alive": [
+        "Bayi",
+        "Dessy",
+        "Ghost",
+        "Khay",
+        "REXVIL",
+        "Reed",
+        "Tutti",
+        "zonk"
+      ],
+      "pairs": [
+        [
+          "Khay",
+          "zonk"
+        ],
+        [
+          "Dessy",
+          "Bayi"
+        ],
+        [
+          "Ghost",
+          "Reed"
+        ],
+        [
+          "Tutti",
+          "REXVIL"
+        ]
+      ],
+      "expected": {
+        "zonk": 0.3170211782,
+        "Dessy": 0.3168986993,
+        "Bayi": 0.316412079,
+        "Reed": 0.0172152372,
+        "Ghost": 0.0141217539,
+        "REXVIL": 0.0105362424,
+        "Tutti": 0.00779481
+      }
+    },
+    {
+      "label": "II-4",
+      "alive": [
+        "Bayi",
+        "Dessy",
+        "Ghost",
+        "Khay",
+        "REXVIL",
+        "Reed",
+        "Tutti",
+        "zonk"
+      ],
+      "pairs": [
+        [
+          "Khay",
+          "Bayi"
+        ],
+        [
+          "Tutti",
+          "Reed"
+        ],
+        [
+          "Ghost",
+          "REXVIL"
+        ],
+        [
+          "Dessy",
+          "zonk"
+        ]
+      ],
+      "expected": {
+        "Dessy": 0.4350549425,
+        "Bayi": 0.4088646323,
+        "Tutti": 0.0857399663,
+        "REXVIL": 0.0219470977,
+        "zonk": 0.0198618535,
+        "Reed": 0.016615992,
+        "Ghost": 0.0119155157
+      }
+    },
+    {
+      "label": "II-5",
+      "alive": [
+        "Bayi",
+        "Dessy",
+        "Ghost",
+        "Khay",
+        "REXVIL",
+        "Reed",
+        "Tutti",
+        "zonk"
+      ],
+      "pairs": [
+        [
+          "Khay",
+          "Dessy"
+        ],
+        [
+          "Ghost",
+          "Tutti"
+        ],
+        [
+          "Reed",
+          "REXVIL"
+        ],
+        [
+          "zonk",
+          "Bayi"
+        ]
+      ],
+      "expected": {
+        "Dessy": 0.529827149,
+        "Tutti": 0.2774197429,
+        "Ghost": 0.1168145607,
+        "Bayi": 0.0270251435,
+        "Reed": 0.0222282785,
+        "zonk": 0.0150571301,
+        "REXVIL": 0.0116279953
+      }
+    },
+    {
+      "label": "II-6",
+      "alive": [
+        "Bayi",
+        "Dessy",
+        "Ghost",
+        "Khay",
+        "REXVIL",
+        "Reed",
+        "Tutti",
+        "zonk"
+      ],
+      "pairs": [
+        [
+          "Khay",
+          "Ghost"
+        ],
+        [
+          "Dessy",
+          "Tutti"
+        ],
+        [
+          "Reed",
+          "zonk"
+        ],
+        [
+          "Bayi",
+          "REXVIL"
+        ]
+      ],
+      "expected": {
+        "Tutti": 0.5975041784,
+        "Ghost": 0.2363834662,
+        "REXVIL": 0.1050867356,
+        "Dessy": 0.0174988238,
+        "zonk": 0.0164778054,
+        "Reed": 0.015272949,
+        "Bayi": 0.0117760416
+      }
+    },
+    {
+      "label": "III-1",
+      "alive": [
+        "Bayi",
+        "Dessy",
+        "Ghost",
+        "Khay",
+        "REXVIL",
+        "Reed",
+        "Tutti",
+        "zonk"
+      ],
+      "pairs": [
+        [
+          "Khay",
+          "Tutti"
+        ],
+        [
+          "Ghost",
+          "Dessy"
+        ],
+        [
+          "Reed",
+          "Bayi"
+        ],
+        [
+          "REXVIL",
+          "zonk"
+        ]
+      ],
+      "expected": {
+        "Tutti": 0.6883796742,
+        "REXVIL": 0.156883909,
+        "Reed": 0.1107907939,
+        "Ghost": 0.0225921043,
+        "Bayi": 0.0099058446,
+        "Dessy": 0.006320157,
+        "zonk": 0.0051275171
+      }
+    },
+    {
+      "label": "III-2",
+      "alive": [
+        "Bayi",
+        "Dessy",
+        "Ghost",
+        "Khay",
+        "REXVIL",
+        "Reed",
+        "Tutti",
+        "zonk"
+      ],
+      "pairs": [
+        [
+          "Khay",
+          "Reed"
+        ],
+        [
+          "Ghost",
+          "zonk"
+        ],
+        [
+          "Dessy",
+          "REXVIL"
+        ],
+        [
+          "Tutti",
+          "Bayi"
+        ]
+      ],
+      "expected": {
+        "REXVIL": 0.5882906548,
+        "Reed": 0.2491456408,
+        "zonk": 0.0988454875,
+        "Tutti": 0.0198474466,
+        "Bayi": 0.0165590151,
+        "Dessy": 0.014483913,
+        "Ghost": 0.0128278422
+      }
+    },
+    {
+      "label": "III-4",
+      "alive": [
+        "Bayi",
+        "Dessy",
+        "Ghost",
+        "Khay",
+        "REXVIL",
+        "Reed",
+        "Tutti",
+        "zonk"
+      ],
+      "pairs": [
+        [
+          "Khay",
+          "REXVIL"
+        ],
+        [
+          "Ghost",
+          "Bayi"
+        ],
+        [
+          "Tutti",
+          "zonk"
+        ],
+        [
+          "Reed",
+          "Dessy"
+        ]
+      ],
+      "expected": {
+        "REXVIL": 0.6845420119,
+        "zonk": 0.1872990512,
+        "Bayi": 0.0862214152,
+        "Reed": 0.0208241981,
+        "Ghost": 0.0099435188,
+        "Tutti": 0.0064241522,
+        "Dessy": 0.0047456526
+      }
+    },
+    {
+      "label": "III-5",
+      "alive": [
+        "Dessy",
+        "Ghost",
+        "Khay",
+        "REXVIL",
+        "Reed",
+        "Tutti",
+        "zonk"
+      ],
+      "pairs": [
+        [
+          "Khay",
+          "zonk"
+        ],
+        [
+          "Ghost",
+          "REXVIL"
+        ],
+        [
+          "Reed",
+          "Tutti"
+        ],
+        [
+          "Dessy",
+          "MIRROR:Tutti"
+        ]
+      ],
+      "expected": {
+        "zonk": 0.4724433564,
+        "BYE": 0.2066946102,
+        "Dessy": 0.1836455874,
+        "REXVIL": 0.0461481384,
+        "Tutti": 0.0387188248,
+        "Reed": 0.0297606415,
+        "Ghost": 0.0225888413
+      }
+    },
+    {
+      "label": "III-6",
+      "alive": [
+        "Dessy",
+        "Ghost",
+        "Khay",
+        "REXVIL",
+        "Reed",
+        "Tutti",
+        "zonk"
+      ],
+      "pairs": [
+        [
+          "Khay",
+          "MIRROR:Tutti"
+        ],
+        [
+          "Ghost",
+          "Reed"
+        ],
+        [
+          "Tutti",
+          "REXVIL"
+        ],
+        [
+          "Dessy",
+          "zonk"
+        ]
+      ],
+      "expected": {
+        "BYE": 0.3757112282,
+        "Dessy": 0.3359108789,
+        "Ghost": 0.1550460235,
+        "Reed": 0.0393995289,
+        "REXVIL": 0.0371507941,
+        "zonk": 0.0338257411,
+        "Tutti": 0.0229558053
+      }
+    },
+    {
+      "label": "IV-1",
+      "alive": [
+        "Dessy",
+        "Ghost",
+        "Khay",
+        "REXVIL",
+        "Reed",
+        "Tutti",
+        "zonk"
+      ],
+      "pairs": [
+        [
+          "Khay",
+          "Ghost"
+        ],
+        [
+          "Reed",
+          "REXVIL"
+        ],
+        [
+          "Tutti",
+          "Dessy"
+        ],
+        [
+          "zonk",
+          "MIRROR:Ghost"
+        ]
+      ],
+      "expected": {
+        "Dessy": 0.5845310861,
+        "Ghost": 0.2242766804,
+        "Tutti": 0.0989194913,
+        "zonk": 0.0317857937,
+        "REXVIL": 0.0314922916,
+        "BYE": 0.0155592174,
+        "Reed": 0.0134354395
+      }
+    },
+    {
+      "label": "IV-2",
+      "alive": [
+        "Ghost",
+        "Khay",
+        "REXVIL",
+        "Reed",
+        "Tutti",
+        "zonk"
+      ],
+      "pairs": [
+        [
+          "Khay",
+          "Reed"
+        ],
+        [
+          "Ghost",
+          "Tutti"
+        ],
+        [
+          "zonk",
+          "REXVIL"
+        ]
+      ],
+      "expected": {
+        "Reed": 0.5676112305,
+        "Tutti": 0.2056676858,
+        "REXVIL": 0.1546832651,
+        "zonk": 0.0380432658,
+        "Ghost": 0.0339945528
+      }
+    },
+    {
+      "label": "IV-4",
+      "alive": [
+        "Ghost",
+        "Khay",
+        "Reed",
+        "Tutti",
+        "zonk"
+      ],
+      "pairs": [
+        [
+          "Khay",
+          "Tutti"
+        ],
+        [
+          "Ghost",
+          "MIRROR:Reed"
+        ],
+        [
+          "Reed",
+          "zonk"
+        ]
+      ],
+      "expected": {
+        "Tutti": 0.8550438654,
+        "Ghost": 0.0661207554,
+        "Reed": 0.0553652426,
+        "BYE": 0.0151211806,
+        "zonk": 0.008348956
+      }
+    },
+    {
+      "label": "IV-5",
+      "alive": [
+        "Ghost",
+        "Khay",
+        "Reed",
+        "Tutti"
+      ],
+      "pairs": [
+        [
+          "Khay",
+          "Ghost"
+        ],
+        [
+          "Tutti",
+          "Reed"
+        ]
+      ],
+      "expected": {
+        "Ghost": 0.7283065447,
+        "Tutti": 0.1466933648,
+        "Reed": 0.1250000905
+      }
+    }
+  ]
+}
