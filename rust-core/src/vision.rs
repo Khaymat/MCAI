@@ -17,6 +17,29 @@ pub const GH: usize = 34;
 pub const LAYOUTS: [i32; 3] = [2114, 2162, 2204];
 const BRACKET_X0: usize = 2270;
 const BRACKET_X1: usize = 2296;
+const TARGET_XR: f64 = 2204.0;
+const TARGET_Y0: f64 = 130.0; // ROW_C[0] + 2
+
+#[derive(Clone, Copy, Debug)]
+pub struct Calib {
+    pub scale_fix: f64,
+    pub dx: i32,
+    pub dy: i32,
+    pub locked: bool,
+    pub hits: u8,
+}
+
+impl Default for Calib {
+    fn default() -> Self {
+        Self {
+            scale_fix: 1.0,
+            dx: 0,
+            dy: 0,
+            locked: false,
+            hits: 0,
+        }
+    }
+}
 
 pub struct Frame {
     pub list: Vec<u32>, // 560 x 1080 (0xRRGGBB)
@@ -42,16 +65,31 @@ impl Frame {
         }
     }
 
-    /// Salin langsung dari direct ByteBuffer RGBA_8888 ImageReader tanpa alokasi heap Java.
     pub fn copy_rgba(&mut self, buf: &[u8], row_stride: usize, pix_stride: usize, sw: usize, sh: usize) {
-        let s = 1080.0 / sh as f64;
-        let scaled_w = sw as f64 * s;
-        let off = scaled_w - W as f64;
+        self.copy_rgba_cal(buf, row_stride, pix_stride, sw, sh, 1.0, 0, 0);
+    }
+
+    /// Salin strip daftar pemain & strip atas dengan kalibrasi (scale_fix, dx, dy).
+    pub fn copy_rgba_cal(
+        &mut self,
+        buf: &[u8],
+        row_stride: usize,
+        pix_stride: usize,
+        sw: usize,
+        sh: usize,
+        scale_fix: f64,
+        dx: i32,
+        dy: i32,
+    ) {
+        let s = (1080.0 / sh as f64) * scale_fix;
+        let wp = sw as f64 * s;
+        let ox = (W as f64 - wp) + dx as f64;
+        let oy = dy as f64;
         let len = buf.len();
 
-        let sample = |dx: usize, dy: usize| -> u32 {
-            let sx_f = (dx as f64 + off) / s;
-            let sy_f = dy as f64 / s;
+        let sample = |cx: usize, cy: usize| -> u32 {
+            let sx_f = (cx as f64 - ox) / s;
+            let sy_f = (cy as f64 - oy) / s;
             if sx_f < 0.0 || sy_f < 0.0 {
                 return 0;
             }
@@ -73,13 +111,214 @@ impl Frame {
                 self.list[row + lx] = sample(LIST_X + lx, y);
             }
         }
+        // Strip atas dihitung relatif ke pusat konten agar label ronde tetap di tengah
+        let tx_src0 = (wp * 0.5 - 400.0) as i32;
         for y in 0..TOP_H {
             let row = y * TOP_W;
+            let sy_f = y as f64 / s;
+            if sy_f < 0.0 {
+                self.top[row..row + TOP_W].fill(0);
+                continue;
+            }
+            let sy = sy_f as usize;
+            if sy >= sh {
+                self.top[row..row + TOP_W].fill(0);
+                continue;
+            }
             for tx in 0..TOP_W {
-                self.top[row + tx] = sample(TOP_X0 + tx, y);
+                let sx_i = ((tx_src0 + tx as i32) as f64 / s) as i32;
+                if sx_i < 0 || sx_i as usize >= sw {
+                    self.top[row + tx] = 0;
+                    continue;
+                }
+                let o = sy * row_stride + sx_i as usize * pix_stride;
+                if o + 2 >= len {
+                    self.top[row + tx] = 0;
+                    continue;
+                }
+                self.top[row + tx] = ((buf[o] as u32) << 16) | ((buf[o + 1] as u32) << 8) | (buf[o + 2] as u32);
             }
         }
     }
+}
+
+/// Deteksi (scale_fix, dx, dy, bar_count, uniform_xr) langsung dari buffer RGBA layar.
+pub fn auto_calibrate_rgba(
+    buf: &[u8],
+    row_stride: usize,
+    pix_stride: usize,
+    sw: usize,
+    sh: usize,
+) -> (Option<(f64, i32, i32)>, usize, bool) {
+    let s = 1080.0 / sh as f64;
+    let wp = (sw as f64 * s).round() as usize;
+    let x_start = wp.saturating_sub(800);
+    let rw = wp.saturating_sub(x_start);
+    if rw < 60 {
+        return (None, 0, false);
+    }
+    let len = buf.len();
+    let mut mask = vec![false; H * rw];
+    let mut row_cnt = [0usize; H];
+    for y in 0..H {
+        let sy = (y as f64 / s) as usize;
+        if sy >= sh {
+            continue;
+        }
+        let mrow = y * rw;
+        let mut cnt = 0;
+        for rx in 0..rw {
+            let sx = ((x_start + rx) as f64 / s) as usize;
+            if sx >= sw {
+                continue;
+            }
+            let o = sy * row_stride + sx * pix_stride;
+            if o + 2 >= len {
+                continue;
+            }
+            let rgb = ((buf[o] as u32) << 16) | ((buf[o + 1] as u32) << 8) | (buf[o + 2] as u32);
+            let p = hsv(rgb);
+            let h = h_of(p);
+            if (45..=78).contains(&h) && s_of(p) > 110 && v_of(p) > 140 {
+                mask[mrow + rx] = true;
+                cnt += 1;
+            }
+        }
+        row_cnt[y] = cnt;
+    }
+
+    let mut ys = Vec::new();
+    for y in 0..H {
+        if row_cnt[y] >= 35 {
+            ys.push(y);
+        }
+    }
+    if ys.len() < 4 {
+        return (None, 0, false);
+    }
+    let mut bars = Vec::new();
+    let mut bs = ys[0];
+    let mut bp = ys[0];
+    for &y in &ys[1..] {
+        if y - bp > 6 {
+            bars.push((bs, bp));
+            bs = y;
+        }
+        bp = y;
+    }
+    bars.push((bs, bp));
+
+    let mut good: Vec<(f64, f64)> = Vec::new();
+    for (a, b) in bars {
+        let thick = b - a + 1;
+        if !(2..=24).contains(&thick) {
+            continue;
+        }
+        let min_col = 2usize.max((thick as f64 * 0.4) as usize);
+        let mut n_cols = 0usize;
+        let mut max_col = 0usize;
+        for rx in 0..rw {
+            let mut c = 0usize;
+            for y in a..=b {
+                if mask[y * rw + rx] {
+                    c += 1;
+                }
+            }
+            if c >= min_col {
+                n_cols += 1;
+                max_col = rx;
+            }
+        }
+        if n_cols >= 35 {
+            good.push((0.5 * (a + b) as f64, (x_start + max_col + 1) as f64));
+        }
+    }
+    if good.len() < 6 {
+        return (None, good.len(), false);
+    }
+    good.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
+
+    // Cari rantai bar terpanjang dengan spasi hampir seragam (65..125 px pada tinggi 1080)
+    let mut best_chain: Vec<(f64, f64)> = Vec::new();
+    for i in 0..good.len() {
+        for j in (i + 1)..good.len() {
+            let sp = good[j].0 - good[i].0;
+            if !(65.0..=125.0).contains(&sp) {
+                continue;
+            }
+            let mut chain = vec![good[i], good[j]];
+            let mut last = good[j].0;
+            for k in (j + 1)..good.len() {
+                let d = good[k].0 - last;
+                if (d - sp).abs() <= 8.0 {
+                    chain.push(good[k]);
+                    last = good[k].0;
+                } else if (d - 2.0 * sp).abs() <= 12.0 {
+                    chain.push(good[k]);
+                    last = good[k].0;
+                }
+            }
+            if chain.len() > best_chain.len() {
+                best_chain = chain;
+            }
+        }
+    }
+    if best_chain.len() < 6 {
+        return (None, good.len(), false);
+    }
+
+    let mut raw_diffs: Vec<f64> = best_chain
+        .windows(2)
+        .map(|w| w[1].0 - w[0].0)
+        .filter(|&d| d < 130.0)
+        .collect();
+    if raw_diffs.is_empty() {
+        return (None, best_chain.len(), false);
+    }
+    raw_diffs.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+    let med_raw = raw_diffs[raw_diffs.len() / 2];
+    let mut diffs: Vec<f64> = Vec::new();
+    for w in best_chain.windows(2) {
+        let d = w[1].0 - w[0].0;
+        let step = (d / med_raw).round();
+        if step == 1.0 || step == 2.0 {
+            diffs.push(d / step);
+        }
+    }
+    if diffs.is_empty() {
+        return (None, best_chain.len(), false);
+    }
+    diffs.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+    let sp = diffs[diffs.len() / 2];
+    if diffs.iter().any(|&d| (d - sp).abs() > 6.5) {
+        return (None, best_chain.len(), false);
+    }
+
+    // Tolak frame PvP untuk penentuan dx (baris 0-1 di 2114 sedangkan 2-7 di 2162)
+    let mut xrs: Vec<f64> = best_chain.iter().map(|t| t.1).collect();
+    xrs.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+    let min_xr = xrs[0];
+    let max_xr = *xrs.last().unwrap();
+    let uniform_xr = (max_xr - min_xr) <= 12.0;
+
+    let scale_fix = if (90.0 / sp - 1.0).abs() > 0.012 {
+        90.0 / sp
+    } else {
+        1.0
+    };
+    let sp_eff = sp * scale_fix;
+    let y_first = best_chain[0].0 * scale_fix;
+    let k0 = if y_first > TARGET_Y0 + sp_eff * 0.6 {
+        ((y_first - TARGET_Y0) / sp_eff).round().max(0.0)
+    } else {
+        0.0
+    };
+    let y0 = y_first - k0 * sp_eff;
+    let dy = (TARGET_Y0 - y0).round() as i32;
+    let xr_med = xrs[xrs.len() / 2] * scale_fix;
+    let wp_eff = wp as f64 * scale_fix;
+    let dx = (TARGET_XR - (xr_med + (W as f64 - wp_eff))).round() as i32;
+    (Some((scale_fix, dx, dy)), best_chain.len(), uniform_xr)
 }
 
 pub fn bar_right(f: &Frame, i: usize) -> Option<i32> {
@@ -109,13 +348,15 @@ pub fn bar_right(f: &Frame, i: usize) -> Option<i32> {
     }
 }
 
-pub fn layout_rights(f: &Frame) -> [i32; 8] {
+pub fn layout_rights(f: &Frame) -> ([i32; 8], usize) {
     let mut snapped = [None; 8];
+    let mut detected = 0usize;
     for i in 0..8 {
         if let Some(x) = bar_right(f, i) {
             let near = *LAYOUTS.iter().min_by_key(|&&l| (l - x).abs()).unwrap();
             if (near - x).abs() <= 6 {
                 snapped[i] = Some(near);
+                detected += 1;
             }
         }
     }
@@ -144,7 +385,7 @@ pub fn layout_rights(f: &Frame) -> [i32; 8] {
             out[i] = x;
         }
     }
-    out
+    (out, detected)
 }
 
 pub fn bar_alive(f: &Frame, i: usize, xr: i32) -> bool {
@@ -174,6 +415,7 @@ pub struct NameRead {
     pub glyph: Option<Vec<f32>>,
     pub gmax: i32,
     pub khay: bool,
+    pub yellow_score: i32,
 }
 
 pub fn percentile(a: &[i32], q: f64) -> f64 {
@@ -233,17 +475,23 @@ pub fn read_name(f: &Frame, i: usize, xr: i32) -> NameRead {
     let gmax = percentile(&gr, 99.5) as i32;
     let thr = 110.max((gmax as f64 * 0.80) as i32);
     let mut yel = [false; GH * GW];
-    let mut yellow = 0;
+    let mut yellow_txt = 0;
+    let mut yellow_all = 0;
     for k in 0..(GH * GW) {
         let p = hv[k];
         let h = h_of(p);
-        let is_y = (16..=34).contains(&h) && s_of(p) > 120 && v_of(p) > 170;
+        let is_y = (16..=34).contains(&h) && s_of(p) > 110 && v_of(p) > 155;
         yel[k] = is_y;
         if is_y {
-            yellow += 1;
+            yellow_all += 1;
+            if gr[k] >= thr.min(140) {
+                yellow_txt += 1;
+            }
         }
     }
-    let is_khay = yellow > 60;
+    // Prioritaskan kuning di area teks terang agar efek latar emas tidak memicu dua baris Khay
+    let yellow_score = if yellow_txt >= 25 { yellow_txt } else { yellow_all / 2 };
+    let is_khay = yellow_score >= 45;
     let mut mask = vec![0.0f32; GH * GW];
     let mut cnt = 0;
     for k in 0..(GH * GW) {
@@ -257,12 +505,14 @@ pub fn read_name(f: &Frame, i: usize, xr: i32) -> NameRead {
             glyph: None,
             gmax,
             khay: is_khay,
+            yellow_score,
         };
     }
     NameRead {
         glyph: Some(blur3(&mask, GH, GW)),
         gmax,
         khay: is_khay,
+        yellow_score,
     }
 }
 

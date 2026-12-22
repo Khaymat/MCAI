@@ -9,6 +9,7 @@ class Feat(
     val glyph: Array<FloatArray?>,
     val gmax: IntArray,
     val khay: BooleanArray,
+    val yellowScore: IntArray,
     val mirror: IntArray,
     val barx: IntArray,       // negatif bila baris tanpa bar HP (mati / salinan Mirror)
     val monster: Boolean,
@@ -35,12 +36,13 @@ class Status(
     val next: List<Pair<String, Double>>,        // prediksi lawan berikutnya
     val alive: Int,
     val glyphs: Map<String, FloatArray>,         // gambar nama tiap pemain (34x160) untuk ditampilkan
+    val diag: String = "",
 )
 
 class Engine(
     val me: String = "Khay",
-    private val gmaxHi: Int = 235,
-    private val stableMin: Double = 0.80,
+    private val gmaxHi: Int = 210,
+    private val stableMin: Double = 0.72,
 ) {
     companion object {
         const val GREEN_MID_MIN = 40
@@ -50,7 +52,7 @@ class Engine(
         const val NAME_MATCH_MIN = 0.45
         const val MIRROR_PURPLE_MIN = 150
         const val ALIVE_SCORE_MIN = 0.3
-        private const val HIST = 5
+        private const val HIST = 4
     }
 
     private val hist = ArrayDeque<Feat>()
@@ -61,6 +63,8 @@ class Engine(
     private var alive: Set<String> = emptySet()
     private val aliveByT = ArrayDeque<Pair<Int, Set<String>>>()
     val events = ArrayList<RoundEvent>()
+    private var missedMeRuns = 0
+    private var diag = "Cari bar HP..."
     var over = false
         private set
     var monsterNow = false
@@ -82,41 +86,57 @@ class Engine(
         val glyph = arrayOfNulls<FloatArray>(8)
         val gmax = IntArray(8)
         val khay = BooleanArray(8)
+        val yellowScore = IntArray(8)
         val mirror = IntArray(8)
         val barx = IntArray(8)
         for (i in 0 until 8) {
             val nr = Vision.readName(f, i, xr[i])
-            glyph[i] = nr.glyph; gmax[i] = nr.gmax; khay[i] = nr.khay
+            glyph[i] = nr.glyph; gmax[i] = nr.gmax; khay[i] = nr.khay; yellowScore[i] = nr.yellowScore
             mirror[i] = Vision.mirrorPurple(f, i, xr[i])
             barx[i] = if (Vision.barAlive(f, i, xr[i])) xr[i] else -xr[i]
         }
-        return Feat(t, br, glyph, gmax, khay, mirror, barx, TopPanel.isMonsterRound(f))
+        return Feat(t, br, glyph, gmax, khay, yellowScore, mirror, barx, TopPanel.isMonsterRound(f))
     }
 
     // ---------- pendaftaran 8 nama di lobi ----------
     private fun sum(a: FloatArray?): Double = a?.sumOf { abs(it.toDouble()) } ?: 0.0
 
+    private fun dominantKhaySlot(ft: Feat): Int? {
+        val order = (0 until 8).sortedByDescending { ft.yellowScore[it] }
+        val bestI = order[0]
+        val bestY = ft.yellowScore[bestI]
+        val secondY = ft.yellowScore[order[1]]
+        if (bestY >= 40 && bestY * 100 >= secondY * 135) return bestI
+        val flagged = (0 until 8).filter { ft.khay[it] }
+        return if (flagged.size == 1) flagged[0] else null
+    }
+
     private fun tryRegister(): Boolean {
         if (hist.size < HIST) return false
         val s = hist[0]
-        if (!(s.gmax.all { it >= 205 } && s.gmax.count { it >= gmaxHi } >= 7 && s.khay.count { it } == 1 &&
-                (0 until 8).all { sum(s.glyph[it]) > 5 })) return false
+        val ks = dominantKhaySlot(s) ?: run { diag = "Cek nama lobi..."; return false }
+        if (!(s.gmax.all { it >= 175 } && s.gmax.count { it >= minOf(gmaxHi, 210) } >= 6 &&
+                (0 until 8).all { sum(s.glyph[it]) > 5 })) {
+            diag = "Tahan daftar lobi..."
+            return false
+        }
         val g = Array(8) { s.glyph[it]!! }
-        for (d in intArrayOf(2, 4)) {
+        val tmpls = g.map { Vision.Tmpl(it) }
+        for (d in intArrayOf(2, 3)) {
             val o = hist[d]
             for (i in 0 until 8) {
                 val og = o.glyph[i] ?: return false
-                if (Vision.similarity(og, Vision.Tmpl(g[i])) <= stableMin) return false
+                if (Vision.similarity(og, tmpls[i]) <= stableMin) return false
             }
         }
-        val tmpls = g.map { Vision.Tmpl(it) }
         var maxS = 0.0
         for (i in 0 until 8) for (j in 0 until 8) if (i != j) maxS = maxOf(maxS, Vision.similarity(g[i], tmpls[j]))
-        if (maxS >= 0.6) return false      // 8 nama harus saling berbeda
+        if (maxS >= 0.75) { diag = "Nama terlalu mirip"; return false }
         tm = tmpls
-        kslot = s.khay.indexOfFirst { it }
+        kslot = ks
         names = List(8) { if (it == kslot) me else "P$it" }
         alive = names.toSet()
+        diag = ""
         return true
     }
 
@@ -131,10 +151,9 @@ class Engine(
         val ids = IntArray(8) { -1 }
         val sc = DoubleArray(8)
         val fixed = HashSet<Int>()
-        val cand = (0 until 8).filter { ft.khay[it] }
-        if (cand.isNotEmpty()) {
-            val i = cand.maxByOrNull { S[it][kslot] }!!
-            ids[i] = kslot; sc[i] = 1.0; fixed.add(i)
+        val bestK = dominantKhaySlot(ft)
+        if (bestK != null) {
+            ids[bestK] = kslot; sc[bestK] = 1.0; fixed.add(bestK)
         }
         if (mir != null) for (i in 0 until 8) if (mir[i] && i !in fixed) {
             val j = S[i].indices.maxByOrNull { S[i][it] }!!
@@ -161,7 +180,7 @@ class Engine(
     private fun bestAlive(fromT: Int, toT: Int, prev: Set<String>): Set<String> {
         var best: Set<String>? = null
         for ((t, s) in aliveByT) if (t in fromT..toT) if (best == null || s.size >= best.size) best = s
-        return if (best != null && best.isNotEmpty()) best else prev
+        return if (best != null && best.size >= 2 && me in best && best.size + 2 >= prev.size) best else prev
     }
 
     // ---------- sinyal pasangan ----------
@@ -199,7 +218,8 @@ class Engine(
         val nPv = pvpPairs(ft)
         val state = nPv > 0
         if (!state) {
-            aliveByT.addLast(t to aliveOf(ft))
+            val al = aliveOf(ft)
+            if (al.size >= 2 && me in al) aliveByT.addLast(t to al)
             while (aliveByT.isNotEmpty() && aliveByT.first().first < t - 150) aliveByT.removeFirst()
         }
         if (state) {
@@ -221,13 +241,18 @@ class Engine(
         val len = b - a + 1
         runRecs.clear()
         if (len < MIN_RUN || recs.isEmpty()) return
+        if (events.isNotEmpty() && a - events.last().t0 < 20) return
         val votes = HashMap<List<List<String>>, Int>()
         for (r in recs) votes[r.key] = (votes[r.key] ?: 0) + 1
         val mx = votes.keys.maxOf { it.size }
         val best = votes.entries.filter { it.key.size == mx }.maxByOrNull { it.value }!!.key
         val pairs = best.map { it[0] to it[1] }
 
-        val aliveNow = bestAlive(a - 6, a - 2, alive)
+        val aliveNow = bestAlive(a - 8, a - 1, alive).toMutableSet()
+        for ((x, y) in pairs) {
+            if (x != "?" && !x.startsWith("MIRROR")) aliveNow.add(x)
+            if (y != "?" && !y.startsWith("MIRROR")) aliveNow.add(y)
+        }
         alive = aliveNow
         val cand = if (me in aliveNow) tracker.candidates(aliveNow) else LinkedHashMap()
         var actual: String? = null
@@ -235,7 +260,12 @@ class Engine(
             val o = if (x == me) y else x
             actual = if (o.startsWith("MIRROR")) BYE else o
         }
-        if (actual == null) { over = true; return }
+        if (actual == null) {
+            missedMeRuns++
+            if (missedMeRuns >= 2) over = true
+            return
+        }
+        missedMeRuns = 0
         val order = cand.keys.toList()
         val rank = order.indexOf(actual) + 1
         events.add(RoundEvent(events.size, a, pairs, aliveNow, cand, actual, rank))
@@ -245,11 +275,11 @@ class Engine(
 
     // ---------- status untuk tampilan ----------
     private fun status(t: Int): Status {
-        if (tm == null) return Status(Phase.WAIT_LOBBY, t, 0, null, emptyList(), 0, emptyMap())
+        if (tm == null) return Status(Phase.WAIT_LOBBY, t, 0, null, emptyList(), 0, emptyMap(), diag)
         val glyphs = names.indices.associate { names[it] to tm!![it].g }
         if (over) return Status(Phase.OVER, t, events.size, null, emptyList(), 0, glyphs)
         val inDuel = runStart >= 0 && runLastTrue >= 0 && t - runLastTrue <= MAX_GAP
-        val aliveNow = bestAlive(t - 5, t, alive)
+        val aliveNow = bestAlive(t - 8, t, alive)
         val next = if (inDuel || me !in aliveNow || aliveNow.size < 2) emptyList()
         else tracker.peek(aliveNow).entries.map { it.key to it.value }
         val phase = when {

@@ -4,16 +4,16 @@ MCAI is an Android overlay and match tracker for **Magic Chess Go Go (MCGG)** th
 
 Instead of reading game memory or modifying APKs, MCAI captures one frame per second from the screen, tracks round-by-round pairings from the right-hand player list, and renders the top three candidates inside a compact, draggable floating HUD.
 
-- **Latest release:** [`MCAI 0.1.0`](https://github.com/Khaymat/MCAI/releases/tag/v0.1.0)
+- **Latest release:** [`MCAI 0.1.1`](https://github.com/Khaymat/MCAI/releases/tag/v0.1.1)
 - **Platform:** Android 8.0+ (API 26+, tested on RMX3363 2400x1080, Android 14+ `MediaProjection` compliant)
 - **Core engine:** Zero-dependency Rust (`cdylib`, `arm64-v8a` and `armeabi-v7a`) with Kotlin fallback
-- **Release APK size:** ~808 KB (R8 minified, resource-shrunk, V2 signed)
+- **Release APK size:** ~841 KB (R8 minified, resource-shrunk, V2 signed)
 
 ## Download
 
-Download the signed release APK from the [Releases page](https://github.com/Khaymat/MCAI/releases/tag/v0.1.0):
+Download the signed release APK from the [Releases page](https://github.com/Khaymat/MCAI/releases/tag/v0.1.1):
 
-- **`MCAI-0.1.0.apk`** (includes both `arm64-v8a` and `armeabi-v7a` native Rust libraries)
+- **`MCAI-0.1.1.apk`** (includes both `arm64-v8a` and `armeabi-v7a` native Rust libraries)
 
 ## Table of Contents
 
@@ -34,7 +34,9 @@ Download the signed release APK from the [Releases page](https://github.com/Khay
 - **Compact, draggable, collapsible overlay:** Starts near the top edge clear of the left synergy column. Drag anywhere to reposition (saved via `SharedPreferences`), or tap once to collapse into a single `162x28 dp` strip (`MCAI #1 <opponent> XX%`). Expanded panel (`204x116 dp`) highlights rank `#1` in amber and `#2/#3` in green.
 - **Autonomous match recording:** Optionally encodes a 1 fps H.264 `.mp4` (`Movies/NextOpp/mcgg_*.mp4`) and exports structured round JSON (`Android/data/com.mcai.nextopp/files/matches/match_*.json`) from the same single `VirtualDisplay` required on Android 14+.
 - **Monster round detection:** Reads the top round label to identify `X-3` monster rounds (stage II+) with a 3-second debounce.
+- **Live auto-calibration:** Detects HP bar spacing and vertical/horizontal offsets `(scale_fix, dx, dy)` directly from the RGBA capture buffer at runtime, handling letterboxed and shifted layouts automatically without hardcoded offsets.
 - **Physical screen sizing:** Queries `maximumWindowMetrics` (API 30+) / `getRealMetrics` (API 26-29) so the capture buffer matches the real landscape panel without black-bar letterboxing.
+- **Resilient registration and state tracking:** Dominant text-masked yellow player detection avoids golden background VFX, `alive` tracking ignores shop-occluded frames, duplicate duel runs split by brief shop openings are deduplicated, and two consecutive missed PvP runs are required before marking a match finished.
 
 ## Measured Accuracy Benchmarks
 
@@ -155,7 +157,7 @@ MCAI/
 
 ## How to Use the Android App
 
-1. Install **`MCAI-0.1.0.apk`** on an Android 8.0+ phone (ARM64 or ARMv7).
+1. Install **`MCAI-0.1.1.apk`** on an Android 8.0+ phone (ARM64 or ARMv7).
 2. Open **MCAI**, grant **Display over other apps** permission (and notifications on Android 13+).
 3. Keep **"Rekam layar & data match (.mp4 + .json)"** switched on if you want autonomous match recordings.
 4. Tap **Mulai MCAI** and approve the Android screen capture prompt.

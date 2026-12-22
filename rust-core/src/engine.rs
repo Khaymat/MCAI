@@ -1,4 +1,4 @@
-//! State machine Engine: ekstraksi fitur, registrasi lobi, deteksi ronde PvP, prediksi.
+//! State machine Engine: auto-kalibrasi, ekstraksi fitur, registrasi lobi, deteksi ronde PvP, prediksi.
 
 use std::collections::{BTreeSet, HashMap, VecDeque};
 use std::fmt::Write as _;
@@ -6,7 +6,7 @@ use std::fmt::Write as _;
 use crate::hungarian;
 use crate::schedule::{Tracker, BYE};
 use crate::toppanel;
-use crate::vision::{self, Frame, Sample, Tmpl};
+use crate::vision::{self, Calib, Frame, Sample, Tmpl};
 
 const GREEN_MID_MIN: i32 = 40;
 const GREEN_ROW_MAX: i32 = 40;
@@ -15,7 +15,7 @@ const MAX_GAP: i32 = 3;
 const NAME_MATCH_MIN: f64 = 0.45;
 const MIRROR_PURPLE_MIN: i32 = 150;
 const ALIVE_SCORE_MIN: f64 = 0.3;
-const HIST: usize = 5;
+const HIST: usize = 4;
 
 struct Feat {
     t: i32,
@@ -23,8 +23,10 @@ struct Feat {
     glyph: [Option<Vec<f32>>; 8],
     gmax: [i32; 8],
     khay: [bool; 8],
+    yellow_score: [i32; 8],
     mirror: [i32; 8],
     barx: [i32; 8],
+    bar_count: usize,
     monster: bool,
 }
 
@@ -47,6 +49,10 @@ pub struct Engine {
     pub me: String,
     gmax_hi: i32,
     stable_min: f64,
+    pub calib: Calib,
+    calib_t: i32,
+    bad_bar_streak: i32,
+    diag: String,
     hist: VecDeque<Feat>,
     tm: Option<Vec<Tmpl>>,
     kslot: usize,
@@ -56,6 +62,7 @@ pub struct Engine {
     alive_by_t: VecDeque<(i32, BTreeSet<String>)>,
     pub events: Vec<RoundEvent>,
     pending_events: usize,
+    missed_me_runs: i32,
     over: bool,
     monster_now: bool,
     mon_streak: i32,
@@ -72,6 +79,10 @@ impl Engine {
             me,
             gmax_hi,
             stable_min,
+            calib: Calib::default(),
+            calib_t: -1,
+            bad_bar_streak: 0,
+            diag: "Kalibrasi...".to_string(),
             hist: VecDeque::new(),
             tm: None,
             kslot: 0,
@@ -80,6 +91,7 @@ impl Engine {
             alive_by_t: VecDeque::new(),
             events: Vec::new(),
             pending_events: 0,
+            missed_me_runs: 0,
             over: false,
             monster_now: false,
             mon_streak: 0,
@@ -96,12 +108,85 @@ impl Engine {
         Some(&tm[idx].g)
     }
 
+    /// Jalur utama Android JNI: auto-kalibrasi langsung dari buffer RGBA lalu proses satu detik.
+    pub fn feed_rgba(
+        &mut self,
+        frame: &mut Frame,
+        buf: &[u8],
+        row_stride: usize,
+        pix_stride: usize,
+        sw: usize,
+        sh: usize,
+        t: i32,
+    ) -> String {
+        if !self.calib.locked {
+            let (cal, n_bars, uniform_xr) = vision::auto_calibrate_rgba(buf, row_stride, pix_stride, sw, sh);
+            if let Some((sf, dx, dy)) = cal {
+                if uniform_xr {
+                    let close = self.calib.hits > 0
+                        && (self.calib.dx - dx).abs() <= 6
+                        && (self.calib.dy - dy).abs() <= 6
+                        && (self.calib.scale_fix - sf).abs() <= 0.03;
+                    if close {
+                        self.calib.dx = ((self.calib.dx + dx) as f64 * 0.5).round() as i32;
+                        self.calib.dy = ((self.calib.dy + dy) as f64 * 0.5).round() as i32;
+                        self.calib.scale_fix = 0.5 * (self.calib.scale_fix + sf);
+                        self.calib.hits += 1;
+                        self.calib.locked = true;
+                        self.calib_t = t;
+                        self.bad_bar_streak = 0;
+                        self.hist.clear();
+                    } else {
+                        self.calib.scale_fix = sf;
+                        self.calib.dx = dx;
+                        self.calib.dy = dy;
+                        self.calib.hits = 1;
+                    }
+                    self.diag = format!("Kalibrasi {n_bars}/8");
+                } else {
+                    self.diag = format!("Tunggu prep ({n_bars}/8)");
+                }
+            } else {
+                self.diag = format!("Cari bar HP ({n_bars}/8)");
+            }
+        }
+
+        frame.copy_rgba_cal(
+            buf,
+            row_stride,
+            pix_stride,
+            sw,
+            sh,
+            self.calib.scale_fix,
+            self.calib.dx,
+            self.calib.dy,
+        );
+        let out = self.feed(frame, t);
+
+        // Jika kalibrasi terkunci tetapi bar tidak terbaca beruntun sebelum registrasi, ulang kalibrasi
+        if self.calib.locked && self.tm.is_none() {
+            let bc = self.hist.back().map_or(0, |f| f.bar_count);
+            if bc < 4 {
+                self.bad_bar_streak += 1;
+                if self.bad_bar_streak >= 8 {
+                    self.calib = Calib::default();
+                    self.calib_t = -1;
+                    self.bad_bar_streak = 0;
+                }
+            } else {
+                self.bad_bar_streak = 0;
+            }
+        }
+        out
+    }
+
     fn extract(f: &Frame, t: i32) -> Feat {
         let br = vision::bracket_features(f);
-        let xr = vision::layout_rights(f);
+        let (xr, bar_count) = vision::layout_rights(f);
         let mut glyph: [Option<Vec<f32>>; 8] = Default::default();
         let mut gmax = [0i32; 8];
         let mut khay = [false; 8];
+        let mut yellow_score = [0i32; 8];
         let mut mirror = [0i32; 8];
         let mut barx = [0i32; 8];
         for i in 0..8 {
@@ -109,6 +194,7 @@ impl Engine {
             glyph[i] = nr.glyph;
             gmax[i] = nr.gmax;
             khay[i] = nr.khay;
+            yellow_score[i] = nr.yellow_score;
             mirror[i] = vision::mirror_purple(f, i, xr[i]);
             barx[i] = if vision::bar_alive(f, i, xr[i]) {
                 xr[i]
@@ -122,8 +208,10 @@ impl Engine {
             glyph,
             gmax,
             khay,
+            yellow_score,
             mirror,
             barx,
+            bar_count,
             monster: toppanel::is_monster_round(f),
         }
     }
@@ -135,35 +223,87 @@ impl Engine {
         }
     }
 
-    fn try_register(&mut self) -> bool {
+    fn dominant_khay_slot(ft: &Feat) -> Option<usize> {
+        let mut order: Vec<(usize, i32)> = (0..8).map(|i| (i, ft.yellow_score[i])).collect();
+        order.sort_by(|a, b| b.1.cmp(&a.1));
+        let (best_i, best_y) = order[0];
+        let second_y = order[1].1;
+        if best_y >= 40 && best_y * 100 >= second_y * 135 {
+            return Some(best_i);
+        }
+        let flagged: Vec<usize> = (0..8).filter(|&i| ft.khay[i]).collect();
+        if flagged.len() == 1 {
+            return Some(flagged[0]);
+        }
+        None
+    }
+
+    fn try_register(&mut self, t: i32) -> bool {
         if self.hist.len() < HIST {
             return false;
         }
         let s = &self.hist[0];
-        if !(s.gmax.iter().all(|&x| x >= 205)
-            && s.gmax.iter().filter(|&&x| x >= self.gmax_hi).count() >= 7
-            && s.khay.iter().filter(|&&x| x).count() == 1
-            && (0..8).all(|i| Self::sum_abs(s.glyph[i].as_ref()) > 5.0))
-        {
+        let kslot = match Self::dominant_khay_slot(s) {
+            Some(k) => k,
+            None => {
+                if self.calib.locked {
+                    self.diag = format!("Lobi {}/8 (cek nama)", s.bar_count);
+                }
+                return false;
+            }
+        };
+
+        let full_ok = s.gmax.iter().all(|&x| x >= 175)
+            && s.gmax.iter().filter(|&&x| x >= self.gmax_hi.min(210)).count() >= 6
+            && (0..8).all(|i| Self::sum_abs(s.glyph[i].as_ref()) > 5.0);
+
+        // Fallback daftar tengah match jika sudah terkalibrasi >= 45 detik
+        let mid_ok = !full_ok
+            && self.calib.locked
+            && self.calib_t >= 0
+            && (t - self.calib_t) >= 45
+            && s.barx[kslot] > 0
+            && (0..8)
+                .filter(|&i| s.barx[i] > 0 && s.gmax[i] >= 175 && Self::sum_abs(s.glyph[i].as_ref()) > 5.0)
+                .count()
+                >= 4;
+
+        if !full_ok && !mid_ok {
+            if self.calib.locked {
+                self.diag = format!("Tahan daftar ({}/8)", s.bar_count);
+            }
             return false;
         }
-        let g: Vec<Vec<f32>> = (0..8).map(|i| s.glyph[i].clone().unwrap()).collect();
+
+        let slots: Vec<usize> = if full_ok {
+            (0..8).collect()
+        } else {
+            (0..8)
+                .filter(|&i| s.barx[i] > 0 && s.gmax[i] >= 175 && Self::sum_abs(s.glyph[i].as_ref()) > 5.0)
+                .collect()
+        };
+        let k_pos = match slots.iter().position(|&sl| sl == kslot) {
+            Some(p) => p,
+            None => return false,
+        };
+
+        let g: Vec<Vec<f32>> = slots.iter().map(|&i| s.glyph[i].clone().unwrap()).collect();
         let tmpls: Vec<Tmpl> = g.iter().cloned().map(Tmpl::new).collect();
-        for &d in &[2usize, 4] {
+        for &d in &[2usize, 3] {
             let o = &self.hist[d];
-            for i in 0..8 {
-                let og = match o.glyph[i].as_ref() {
+            for (idx, &slot) in slots.iter().enumerate() {
+                let og = match o.glyph[slot].as_ref() {
                     Some(v) => v,
                     None => return false,
                 };
-                if vision::similarity(og, &tmpls[i]) <= self.stable_min {
+                if vision::similarity(og, &tmpls[idx]) <= self.stable_min {
                     return false;
                 }
             }
         }
         let mut max_s = 0.0f64;
-        for i in 0..8 {
-            for j in 0..8 {
+        for i in 0..tmpls.len() {
+            for j in 0..tmpls.len() {
                 if i != j {
                     let sim = vision::similarity(&g[i], &tmpls[j]);
                     if sim > max_s {
@@ -172,23 +312,25 @@ impl Engine {
                 }
             }
         }
-        if max_s >= 0.6 {
+        if max_s >= 0.75 {
+            self.diag = "Nama terlalu mirip".to_string();
             return false;
         }
-        let kslot = s.khay.iter().position(|&x| x).unwrap();
-        let names: Vec<String> = (0..8)
+
+        let names: Vec<String> = (0..tmpls.len())
             .map(|i| {
-                if i == kslot {
+                if i == k_pos {
                     self.me.clone()
                 } else {
-                    format!("P{i}")
+                    format!("P{}", slots[i])
                 }
             })
             .collect();
         self.alive = names.iter().cloned().collect();
         self.names = names;
-        self.kslot = kslot;
+        self.kslot = k_pos;
         self.tm = Some(tmpls);
+        self.diag.clear();
         true
     }
 
@@ -209,12 +351,7 @@ impl Engine {
         let mut ids = [-1isize; 8];
         let mut sc = [0.0f64; 8];
         let mut fixed = [false; 8];
-        let kcand: Vec<usize> = (0..8).filter(|&i| ft.khay[i]).collect();
-        if !kcand.is_empty() {
-            let best_i = *kcand
-                .iter()
-                .max_by(|&&a, &&b| sim[a][self.kslot].partial_cmp(&sim[b][self.kslot]).unwrap_or(std::cmp::Ordering::Equal))
-                .unwrap();
+        if let Some(best_i) = Self::dominant_khay_slot(ft) {
             ids[best_i] = self.kslot as isize;
             sc[best_i] = 1.0;
             fixed[best_i] = true;
@@ -275,7 +412,7 @@ impl Engine {
             }
         }
         match best {
-            Some(b) if !b.is_empty() => b.clone(),
+            Some(b) if b.len() >= 2 && b.contains(&self.me) && b.len() + 2 >= self.alive.len() => b.clone(),
             _ => self.alive.clone(),
         }
     }
@@ -344,24 +481,21 @@ impl Engine {
         self.monster_now = self.mon_streak >= 3;
 
         if self.tm.is_none() {
-            self.try_register();
+            self.try_register(t);
             return self.status_json(t);
         }
         if self.over {
             return self.status_json(t);
         }
 
-        let n_pv = {
-            let ft_ref = self.hist.back().unwrap();
-            Self::pvp_pairs(ft_ref)
-        };
+        let n_pv = Self::pvp_pairs(self.hist.back().unwrap());
         let state = n_pv > 0;
         if !state {
-            let al = {
-                let ft_ref = self.hist.back().unwrap();
-                self.alive_of(ft_ref)
-            };
-            self.alive_by_t.push_back((t, al));
+            let al = self.alive_of(self.hist.back().unwrap());
+            // Abaikan frame yang tertutup toko/overlay agar alive_now tidak jatuh ke 0-1 pemain
+            if al.len() >= 2 && al.contains(&self.me) {
+                self.alive_by_t.push_back((t, al));
+            }
             while let Some((front_t, _)) = self.alive_by_t.front() {
                 if *front_t < t - 150 {
                     self.alive_by_t.pop_front();
@@ -378,10 +512,7 @@ impl Engine {
             self.run_last_true = t;
         }
         if self.run_start >= 0 {
-            let rec = {
-                let ft_ref = self.hist.back().unwrap();
-                self.vote(ft_ref, 1 + n_pv)
-            };
+            let rec = self.vote(self.hist.back().unwrap(), 1 + n_pv);
             self.run_recs.push(rec);
             if !state && t - self.run_last_true > MAX_GAP {
                 self.finish_run();
@@ -407,6 +538,12 @@ impl Engine {
         if len < MIN_RUN || votes.is_empty() {
             return;
         }
+        // Cegah duplikasi satu ronde duel yang terpecah singkat oleh toko
+        if let Some(prev) = self.events.last() {
+            if a - prev.t0 < 20 {
+                return;
+            }
+        }
         let best = votes
             .into_iter()
             .filter(|(k, _)| k.len() == max_size)
@@ -414,8 +551,16 @@ impl Engine {
             .unwrap()
             .0;
         let pairs: Vec<(String, String)> = best.into_iter().map(|[x, y]| (x, y)).collect();
-        let alive_now = self.best_alive(a - 6, a - 2);
+        let mut alive_now = self.best_alive(a - 8, a - 1);
+        for (x, y) in &pairs {
+            for nm in [x, y] {
+                if nm != "?" && !nm.starts_with("MIRROR") {
+                    alive_now.insert(nm.clone());
+                }
+            }
+        }
         self.alive = alive_now.clone();
+
         let cand = if alive_now.contains(&self.me) {
             self.tracker.candidates(&alive_now)
         } else {
@@ -433,9 +578,16 @@ impl Engine {
             }
         }
         let actual_str = match actual {
-            Some(v) => v,
+            Some(v) => {
+                self.missed_me_runs = 0;
+                v
+            }
             None => {
-                self.over = true;
+                // Butuh 2 ronde PvP berturut-turut tanpa me agar toko yang menutupi 1 ronde tidak mematikan app
+                self.missed_me_runs += 1;
+                if self.missed_me_runs >= 2 {
+                    self.over = true;
+                }
                 return;
             }
         };
@@ -495,16 +647,24 @@ impl Engine {
     fn status_json(&mut self, t: i32) -> String {
         let mut out = String::with_capacity(512);
         if self.tm.is_none() {
-            return format!("{{\"phase\":\"WAIT_LOBBY\",\"t\":{t},\"round\":0,\"alive\":0,\"next\":[],\"events\":[]}}");
+            out.push_str("{\"phase\":\"WAIT_LOBBY\",\"t\":");
+            let _ = write!(out, "{t},\"round\":0,\"alive\":0,\"diag\":");
+            Self::esc(&self.diag, &mut out);
+            out.push_str(",\"next\":[],\"events\":[]}");
+            return out;
         }
         if self.over {
-            let _ = write!(out, "{{\"phase\":\"OVER\",\"t\":{t},\"round\":{},\"alive\":0,\"next\":[],\"events\":[", self.events.len());
+            let _ = write!(
+                out,
+                "{{\"phase\":\"OVER\",\"t\":{t},\"round\":{},\"alive\":0,\"diag\":\"\",\"next\":[],\"events\":[",
+                self.events.len()
+            );
             self.write_new_events(&mut out);
             out.push_str("]}");
             return out;
         }
         let in_duel = self.run_start >= 0 && self.run_last_true >= 0 && t - self.run_last_true <= MAX_GAP;
-        let alive_now = self.best_alive(t - 5, t);
+        let alive_now = self.best_alive(t - 8, t);
         let next = if in_duel || !alive_now.contains(&self.me) || alive_now.len() < 2 {
             Vec::new()
         } else {
@@ -517,7 +677,12 @@ impl Engine {
         } else {
             "ACTIVE"
         };
-        let _ = write!(out, "{{\"phase\":\"{phase}\",\"t\":{t},\"round\":{},\"alive\":{},", self.events.len(), alive_now.len());
+        let _ = write!(
+            out,
+            "{{\"phase\":\"{phase}\",\"t\":{t},\"round\":{},\"alive\":{},\"diag\":\"\",",
+            self.events.len(),
+            alive_now.len()
+        );
         out.push_str("\"opp\":");
         match if in_duel { self.last_duel_opponent() } else { None } {
             Some(ref o) => Self::esc(o, &mut out),

@@ -60,7 +60,7 @@ object Vision {
         return m >= 15 || white >= 20
     }
 
-    class NameRead(val glyph: FloatArray?, val gmax: Int, val khay: Boolean)
+    class NameRead(val glyph: FloatArray?, val gmax: Int, val khay: Boolean, val yellowScore: Int = 0)
 
     fun readName(f: Frame, i: Int, xr: Int): NameRead {
         val c = ROW_C[i]
@@ -76,20 +76,27 @@ object Vision {
         val gmax = percentile(gray, 99.5).toInt()
         val thr = max(110, (gmax * 0.80).toInt())
         val yel = BooleanArray(GH * GW)
-        var yellow = 0
+        var yellowTxt = 0
+        var yellowAll = 0
+        val txtThr = minOf(thr, 140)
         for (k in gray.indices) {
             val p = hsv[k]
-            yel[k] = hOf(p) in 16..34 && sOf(p) > 120 && vOf(p) > 170
-            if (yel[k]) yellow++
+            val isY = hOf(p) in 16..34 && sOf(p) > 110 && vOf(p) > 155
+            yel[k] = isY
+            if (isY) {
+                yellowAll++
+                if (gray[k] >= txtThr) yellowTxt++
+            }
         }
-        val isKhay = yellow > 60
+        val yellowScore = if (yellowTxt >= 25) yellowTxt else yellowAll / 2
+        val isKhay = yellowScore >= 45
         val mask = FloatArray(GH * GW)
         var cnt = 0
         for (k in gray.indices) {
             if (gray[k] >= thr || (isKhay && yel[k])) { mask[k] = 1f; cnt++ }
         }
-        if (cnt < 30) return NameRead(null, gmax, isKhay)
-        return NameRead(blur3(mask, GH, GW), gmax, isKhay)
+        if (cnt < 30) return NameRead(null, gmax, isKhay, yellowScore)
+        return NameRead(blur3(mask, GH, GW), gmax, isKhay, yellowScore)
     }
 
     fun percentile(a: IntArray, q: Double): Double {

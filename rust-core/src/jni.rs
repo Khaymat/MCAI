@@ -116,9 +116,15 @@ pub extern "C" fn Java_com_mcai_nextopp_core_NativeCore_nativeFeedRgba(
         }
         let h = &mut *(handle as *mut CoreHandle);
         let data = slice::from_raw_parts(ptr, cap as usize);
-        h.frame
-            .copy_rgba(data, row_stride as usize, pix_stride as usize, src_w as usize, src_h as usize);
-        let json = h.engine.feed(&h.frame, t_sec);
+        let json = h.engine.feed_rgba(
+            &mut h.frame,
+            data,
+            row_stride as usize,
+            pix_stride as usize,
+            src_w as usize,
+            src_h as usize,
+            t_sec,
+        );
         new_string(env, &json)
     }
 }

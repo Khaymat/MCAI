@@ -18,6 +18,7 @@ import android.os.Handler
 import android.os.HandlerThread
 import android.os.IBinder
 import android.os.SystemClock
+import android.util.Log
 import android.view.Gravity
 import android.view.WindowManager
 import com.mcai.nextopp.core.Engine
@@ -67,6 +68,7 @@ class CaptureService : Service() {
     private var matchStarted = false
     private var loggedEvents = 0
     private var monsterFrom = -1
+    private var lastPhase: Phase? = null
 
     override fun onBind(i: Intent?): IBinder? = null
 
@@ -75,8 +77,16 @@ class CaptureService : Service() {
         if (projection != null) return START_NOT_STICKY
         recordEnabled = intent?.getBooleanExtra(EXTRA_RECORD, true) ?: true
         if (NativeCore.isAvailable) {
-            nativeCore = NativeCore("Saya")
+            try {
+                nativeCore = NativeCore("Saya")
+                Log.i("MCAI", "engine=rust")
+            } catch (e: Throwable) {
+                Log.e("MCAI", "NativeCore init failed, fallback Kotlin", e)
+                kotlinEngine = Engine("Saya")
+                kotlinFrame = Frame()
+            }
         } else {
+            Log.i("MCAI", "engine=kotlin")
             kotlinEngine = Engine("Saya")
             kotlinFrame = Frame()
         }
@@ -193,6 +203,8 @@ class CaptureService : Service() {
                     loggedEvents = eng.events.size
                     handleStep(st, newEvents)
                 }
+            } catch (e: Throwable) {
+                Log.e("MCAI", "frame error t=$sec", e)
             } finally {
                 busy = false
                 img.close()
@@ -217,9 +229,16 @@ class CaptureService : Service() {
     }
 
     private fun handleStep(st: Status, newEvents: List<RoundEvent>) {
+        if (st.phase != lastPhase) {
+            Log.i("MCAI", "t=${st.t} phase=${st.phase} r=${st.round} alive=${st.alive} diag=${st.diag}")
+            lastPhase = st.phase
+        }
         val lg = logger
         if (!matchStarted && st.phase != Phase.WAIT_LOBBY) { lg?.startMatch("live"); matchStarted = true }
-        for (ev in newEvents) lg?.logRound(ev)
+        for (ev in newEvents) {
+            Log.i("MCAI", "event #${ev.index + 1} actual=${ev.actual} rank=${ev.rank}")
+            lg?.logRound(ev)
+        }
         if (st.phase == Phase.MONSTER) { if (monsterFrom < 0) monsterFrom = sec }
         else if (monsterFrom >= 0) { lg?.logMonster(monsterFrom, sec - 1); monsterFrom = -1 }
         if (st.phase == Phase.OVER && !exportedOnOver) {

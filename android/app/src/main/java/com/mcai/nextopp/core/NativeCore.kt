@@ -7,8 +7,8 @@ import java.nio.ByteBuffer
 /** Wrapper tipis menuju core Rust (libnextopp_core.so) dengan pembacaan ByteBuffer zero-copy. */
 class NativeCore(
     me: String,
-    gmaxHi: Int = 235,
-    stableMin: Double = 0.80,
+    gmaxHi: Int = 210,
+    stableMin: Double = 0.72,
 ) : Closeable {
     companion object {
         val isAvailable: Boolean = try {
@@ -49,6 +49,7 @@ class NativeCore(
         val t = obj.getInt("t")
         val round = obj.getInt("round")
         val alive = obj.getInt("alive")
+        val diag = obj.optString("diag", "")
         val opp = if (obj.isNull("opp")) null else obj.getString("opp")
 
         val nextList = ArrayList<Pair<String, Double>>()
@@ -86,7 +87,7 @@ class NativeCore(
             events.add(RoundEvent(eo.getInt("i"), eo.getInt("t0"), prs, alSet, cand, actual, eo.getInt("rank")))
         }
 
-        val st = Status(phase, t, round, opp, nextList, alive, glyphCache)
+        val st = Status(phase, t, round, opp, nextList, alive, glyphCache, diag)
         return st to events
     }
 

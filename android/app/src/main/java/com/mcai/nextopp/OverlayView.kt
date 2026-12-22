@@ -142,7 +142,8 @@ class OverlayView(ctx: Context) : View(ctx) {
         var y = 36 * d
         if (s == null || s.phase == Phase.WAIT_LOBBY) {
             c.drawText("Lobi 8 pemain...", x, y, txt)
-            c.drawText("Tahan ~5 detik di awal", x, y + 14 * d, dim)
+            val sub = if (s != null && s.diag.isNotEmpty()) s.diag else "Tahan ~5 detik di babak I-1"
+            c.drawText(sub, x, y + 14 * d, dim)
             return
         }
         if (s.phase == Phase.OVER) {
@@ -161,9 +162,13 @@ class OverlayView(ctx: Context) : View(ctx) {
                 row(c, s, s.opponentNow, null, null, x, y + 5 * d)
             }
             else -> {
-                var yy = 27 * d
-                for ((idx, pair) in s.next.take(3).withIndex()) {
-                    yy = row(c, s, pair.first, pair.second, idx + 1, x, yy)
+                if (s.next.isEmpty()) {
+                    c.drawText("Menghitung lawan...", x, y, dim)
+                } else {
+                    var yy = 27 * d
+                    for ((idx, pair) in s.next.take(3).withIndex()) {
+                        yy = row(c, s, pair.first, pair.second, idx + 1, x, yy)
+                    }
                 }
             }
         }
@@ -179,7 +184,10 @@ class OverlayView(ctx: Context) : View(ctx) {
         }
         val infoX = x + 32 * d
         when {
-            s == null || s.phase == Phase.WAIT_LOBBY -> c.drawText("Lobi...", infoX, 17.5f * d, dim)
+            s == null || s.phase == Phase.WAIT_LOBBY -> {
+                val lbl = if (s != null && s.diag.isNotEmpty()) s.diag else "Lobi..."
+                c.drawText(lbl, infoX, 17.5f * d, dim)
+            }
             s.phase == Phase.OVER -> c.drawText("Selesai", infoX, 17.5f * d, dim)
             s.phase == Phase.MONSTER -> c.drawText("Monster", infoX, 17.5f * d, txt)
             s.phase == Phase.DUEL -> drawMiniTarget(c, s, s.opponentNow, null, infoX, rightEdge)
